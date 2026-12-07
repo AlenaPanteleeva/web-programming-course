@@ -10,12 +10,26 @@ export function useAttempt() {
   const [result, setResult] = useState<Result | null>(null);
 
   const [pendingAnswer, setPendingAnswer] = useState<Answer | null>(null);
+  const [resultError, setResultError] = useState<string | null>(null);
+  const [isResultLoading, setIsResultLoading] = useState(false);
 
   async function handleCreateAttempt(setId: string) {
     const data = await createAttempt(setId);
 
     setServerAttempt(data);
+
+    setAttempt({
+      answers: data.answers,
+      submitted: data.status === "submitted"
+    });
+
     localStorage.setItem("attemptId", data.id);
+
+    setResult(null);
+    setSaveError(null);
+    setPendingAnswer(null);
+
+    return data;
   }
   async function handleRestoreAttempt(attemptId: string) {
     const data = await getAttempt(attemptId);
@@ -31,6 +45,7 @@ export function useAttempt() {
       const resultData = await getResult(attemptId);
       setResult(resultData);
     }
+    return data;
   }
 
   async function handleAnswerChange(newAnswer: Answer) {
@@ -118,26 +133,28 @@ export function useAttempt() {
         setSaveError("Не удалось завершить попытку");
       }
     }
-  }
-
-  
-async function handleNewAttempt(setId: string) {
-  try {
-    const data = await createAttempt(setId);
-
-    setServerAttempt(data);
-    setAttempt({ answers: [], submitted: false });
-    localStorage.setItem("attemptId", data.id);
-    setResult(null);
-    setSaveError(null);
-  } catch (error) {
-    if (error instanceof Error) {
-      setSaveError(error.message);
-    } else {
-      setSaveError("Не удалось создать новую попытку");
-    }
-  }
 }
+  async function handleRefreshResult() {
+      if (!serverAttempt || !attempt.submitted) {
+        return;
+      }
+
+      try {
+        setIsResultLoading(true);
+        setResultError(null);
+
+        const data = await getResult(serverAttempt.id);
+        setResult(data);
+      } catch (error) {
+        if (error instanceof Error) {
+          setResultError(error.message);
+        } else {
+          setResultError("Не удалось обновить результат");
+        }
+      } finally {
+        setIsResultLoading(false);
+      }
+    }
 
 
   return {
@@ -150,8 +167,10 @@ async function handleNewAttempt(setId: string) {
     handleRetrySave,
     handleClearAnswer,
     handleFinish,
-    handleNewAttempt,
     result, 
-    handleRestoreAttempt
+    handleRestoreAttempt,
+    resultError,
+    isResultLoading,
+    handleRefreshResult
   };
 }

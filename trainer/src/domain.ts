@@ -43,6 +43,7 @@ export type ServerAttempt = {
   id: string;
   setId: string;
   status: "in-progress" | "submitted";
+  tasks: Task[];
   answers: Answer[];
 };
 

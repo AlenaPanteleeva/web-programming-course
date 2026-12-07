@@ -1,103 +1,168 @@
-import { useEffect, useState } from "react";
-import { getSets, getSet } from "./api/trainerApi";
-import type { TrainingSet } from "./domain";
+import { useState } from "react";
+import { setApiConfig, getAvailableSets } from "./api/trainerApi";
+import type { AvailableSetsResponse } from "./api/trainerApi";
+import type { Task } from "./domain";
 import TaskNavigation from "./TaskNavigation";
 import TaskDetails from "./TaskDetails";
+import AttemptReview from "./AttemptReview";
 import { findTask, getProgress } from "./domain";
 import { useAttempt } from "./useAttempt";
-import AttemptReview from "./AttemptReview";
 
 export default function App() {
+  const [apiUrl, setApiUrl] = useState("http://localhost:3001");
+  const [accessCode, setAccessCode] = useState("");
+
+  const [availableSets, setAvailableSets] =
+    useState<AvailableSetsResponse | null>(null);
+
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [trainingSetTitle, setTrainingSetTitle] = useState("");
+
+  const [hasStartedAttempt, setHasStartedAttempt] = useState(false);
+
   const [activeSection, setActiveSection] = useState("tasks");
-  const [trainingSet, setTrainingSet] = useState<TrainingSet | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const {attempt, saveError, pendingAnswer, handleRetrySave, handleCreateAttempt, handleRestoreAttempt, handleAnswerChange, handleClearAnswer, handleFinish: finishAttempt, handleNewAttempt, result} = useAttempt();
+  const {attempt, saveError, pendingAnswer, handleRetrySave, handleCreateAttempt, handleRestoreAttempt, handleAnswerChange, handleClearAnswer, handleFinish: finishAttempt, result,resultError,isResultLoading, handleRefreshResult} = useAttempt();
 
-  useEffect(() => {
-    async function loadTrainingSet() {
-      try {
-        setIsLoading(true);
-        setError(null);
+  async function handleConnect() {
+    try {
+      setIsLoading(true);
+      setError(null);
 
-        const sets = await getSets();
+      setAvailableSets(null);
+      setTasks([]);
+      setTrainingSetTitle("");
+      setHasStartedAttempt(false);
 
-        if (sets.length === 0) {
-          throw new Error("Нет доступных наборов заданий");
+      setApiConfig(apiUrl, accessCode);
+
+      const data = await getAvailableSets();
+
+      if (data.currentAttemptId) {
+        const restoredAttempt = await handleRestoreAttempt(
+          data.currentAttemptId
+        );
+
+        if (restoredAttempt.status === "in-progress" || restoredAttempt.status === "submitted") {
+          const selectedSet = data.sets.find(
+            (set) => set.id === restoredAttempt.setId
+          );
+
+          setTasks(restoredAttempt.tasks);
+          setTrainingSetTitle(selectedSet?.title ?? "");
+          setSelectedTaskId(restoredAttempt.tasks[0]?.id ?? null);
+          setHasStartedAttempt(true);
         }
-
-        const data = await getSet(sets[0].id);
-
-        setTrainingSet(data);
-
-        const savedAttemptId = localStorage.getItem("attemptId");
-
-        if (savedAttemptId) {
-          await handleRestoreAttempt(savedAttemptId);
-        } else {
-          await handleCreateAttempt(data.id);
-        }
-
-        setSelectedTaskId(data.tasks[0]?.id ?? null);
-      } catch (error) {
-        if (error instanceof Error) {
-          setError(error.message);
-        } else {
-          setError("Произошла неизвестная ошибка");
-        }
-      } finally {
-        setIsLoading(false);
       }
-    }
 
-    loadTrainingSet();
-  }, []);
+      setAvailableSets(data);
+    } catch (error) {
+      if (error instanceof Error) {
+        setError(error.message);
+      } else {
+        setError("Не удалось подключиться к серверу");
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleStartAttempt(setId: string) {
+    try {
+      setIsLoading(true);
+      setError(null);
+
+      const data = await handleCreateAttempt(setId);
+
+      const selectedSet = availableSets?.sets.find(
+        (set) => set.id === setId
+      );
+
+      setTasks(data.tasks);
+      setTrainingSetTitle(selectedSet?.title ?? "");
+      setSelectedTaskId(data.tasks[0]?.id ?? null);
+      setActiveSection("tasks");
+      setHasStartedAttempt(true);
+    } catch (error) {
+      if (error instanceof Error) {
+        setError(error.message);
+      } else {
+        setError("Не удалось начать попытку");
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }
 
   if (isLoading) {
-    return <p>Загрузка заданий...</p>;
+    return <p>Загрузка...</p>;
   }
 
-  if (error) {
-    return <p>Ошибка: {error}</p>;
-  }
+  if (!availableSets) {
+    return (
+      <div>
+        <h1>Подключение к серверу</h1>
 
-  if (!trainingSet) {
-    return <p>Набор заданий не найден.</p>;
-  }
+        <div>
+          <label>
+            Адрес API:
+            <input
+              type="text"
+              value={apiUrl}
+              onChange={(event) => setApiUrl(event.target.value)}
+            />
+          </label>
+        </div>
 
-  function handlePreviousTask() {
-    if (!trainingSet) {
-      return;
-    }
+        <div>
+          <label>
+            Код доступа:
+            <input
+              type="text"
+              value={accessCode}
+              onChange={(event) => setAccessCode(event.target.value)}
+            />
+          </label>
+        </div>
 
-    const currentIndex = trainingSet.tasks.findIndex(
-      (task) => task.id === selectedTaskId
+        {error && <p>Ошибка: {error}</p>}
+
+        <button onClick={handleConnect}>
+          Подключиться
+        </button>
+      </div>
     );
-
-    if (currentIndex > 0) {
-      setSelectedTaskId(trainingSet.tasks[currentIndex - 1].id);
-    }
   }
 
-  function handleNextTask() {
-    if (!trainingSet) {
-      return;
-    }
+  if (!hasStartedAttempt) {
+    return (
+      <div>
+        <h1>Доступные модули</h1>
 
-    const currentIndex = trainingSet.tasks.findIndex(
-      (task) => task.id === selectedTaskId
+        {error && <p>Ошибка: {error}</p>}
+
+        {availableSets.sets.map((set) => (
+          <div key={set.id}>
+            <h2>{set.title}</h2>
+            <p>Количество заданий: {set.taskCount}</p>
+
+            <button onClick={() => handleStartAttempt(set.id)}>
+              Начать попытку
+            </button>
+          </div>
+        ))}
+      </div>
     );
-
-    if (currentIndex < trainingSet.tasks.length - 1) {
-      setSelectedTaskId(trainingSet.tasks[currentIndex + 1].id);
-    }
   }
 
-  const unansweredTasks = trainingSet.tasks.filter((task) => {
-    const answer = attempt.answers.find((item) => item.taskId === task.id);
+  const unansweredTasks = tasks.filter((task) => {
+    const answer = attempt.answers.find(
+      (item) => item.taskId === task.id
+    );
 
     if (!answer) {
       return true;
@@ -114,39 +179,51 @@ export default function App() {
     return answer.text === "";
   });
 
+  function handlePreviousTask() {
+    const currentIndex = tasks.findIndex(
+      (task) => task.id === selectedTaskId
+    );
+
+    if (currentIndex > 0) {
+      setSelectedTaskId(tasks[currentIndex - 1].id);
+    }
+  }
+
+  function handleNextTask() {
+    const currentIndex = tasks.findIndex(
+      (task) => task.id === selectedTaskId
+    );
+
+    if (currentIndex < tasks.length - 1) {
+      setSelectedTaskId(tasks[currentIndex + 1].id);
+    }
+  }
+
   function handleFinish() {
     if (unansweredTasks.length > 0) {
-      const confirmed = window.confirm(`Осталось незаполненных заданий: ${unansweredTasks.length}. Завершить попытку?`);
+      const confirmed = window.confirm(
+        `Осталось незаполненных заданий: ${unansweredTasks.length}. Завершить попытку?`
+      );
 
       if (!confirmed) {
         return;
       }
     }
+
     finishAttempt();
   }
 
-  async function handleStartNewAttempt() {
-    if (!trainingSet) {
-      return;
-    }
-
-    await handleNewAttempt(trainingSet.id);
-
-    setSelectedTaskId(trainingSet.tasks[0]?.id ?? null);
-    setActiveSection("tasks");
+  function handleStartNewAttempt() {
+    setHasStartedAttempt(false);
+    setError(null);
   }
 
-  if (trainingSet.tasks.length === 0) {
-    return (
-      <div>
-        <h1>{trainingSet.title}</h1>
-        <p>В модуле пока нет заданий.</p>
-      </div>
-    );
-  }
+  const selectedTask =
+    selectedTaskId !== null
+      ? findTask(tasks, selectedTaskId)
+      : undefined;
 
-  const selectedTask = selectedTaskId !== null? findTask(trainingSet.tasks, selectedTaskId): undefined;
-  const progress = getProgress(trainingSet.tasks, attempt.answers);
+  const progress = getProgress(tasks, attempt.answers);
 
   let taskContent;
 
@@ -183,33 +260,54 @@ export default function App() {
     return "Неизвестный статус";
   }
 
+  if (tasks.length === 0) {
+    return (
+      <div>
+        <h1>{trainingSetTitle}</h1>
+        <p>В модуле пока нет заданий.</p>
+      </div>
+    );
+  }
+
   return (
     <div>
-      <h1>{trainingSet.title}</h1>
+      <h1>{trainingSetTitle}</h1>
 
       {saveError && <p>Ошибка сохранения: {saveError}</p>}
 
       {pendingAnswer && (
-        <button onClick={handleRetrySave}> Повторить сохранение</button>)}
+        <button onClick={handleRetrySave}>
+          Повторить сохранение
+        </button>
+      )}
 
-      <p>Количество заданий: {trainingSet.tasks.length}</p>
+      <p>Количество заданий: {tasks.length}</p>
 
       {!attempt.submitted && (
         <>
-          <p> Прогресс: {progress.filled} из {progress.total} </p>
+          <p>
+            Прогресс: {progress.filled} из {progress.total}
+          </p>
 
           <div className="section-buttons">
-            <button className={activeSection === "tasks" ? "active" : ""} onClick={() => setActiveSection("tasks")}>
+            <button
+              className={activeSection === "tasks" ? "active" : ""}
+              onClick={() => setActiveSection("tasks")}
+            >
               Все задания
             </button>
 
             <button
-              className={activeSection === "unanswered" ? "active" : ""} onClick={() => setActiveSection("unanswered")}>
+              className={activeSection === "unanswered" ? "active" : ""}
+              onClick={() => setActiveSection("unanswered")}
+            >
               Незаполненные ({unansweredTasks.length})
             </button>
 
             <button
-              className={activeSection === "answers" ? "active" : ""} onClick={() => setActiveSection("answers")}>
+              className={activeSection === "answers" ? "active" : ""}
+              onClick={() => setActiveSection("answers")}
+            >
               Обзор ответов
             </button>
           </div>
@@ -217,23 +315,34 @@ export default function App() {
           {activeSection === "tasks" && (
             <>
               <TaskNavigation
-                tasks={trainingSet.tasks}
+                tasks={tasks}
                 onTaskSelect={setSelectedTaskId}
               />
 
               {taskContent}
 
               <div className="navigation-buttons">
-                <button onClick={handlePreviousTask} disabled={selectedTaskId === trainingSet.tasks[0].id}>
+                <button
+                  onClick={handlePreviousTask}
+                  disabled={selectedTaskId === tasks[0].id}
+                >
                   Назад
                 </button>
 
-                <button onClick={handleNextTask} disabled={selectedTaskId === trainingSet.tasks[trainingSet.tasks.length - 1].id}>
+                <button
+                  onClick={handleNextTask}
+                  disabled={
+                    selectedTaskId === tasks[tasks.length - 1].id
+                  }
+                >
                   Далее
                 </button>
               </div>
 
-              <button className="finish-button" onClick={handleFinish}>
+              <button
+                className="finish-button"
+                onClick={handleFinish}
+              >
                 Завершить попытку
               </button>
             </>
@@ -247,7 +356,12 @@ export default function App() {
                 <ul>
                   {unansweredTasks.map((task) => (
                     <li key={task.id}>
-                      <button onClick={() => {setSelectedTaskId(task.id);setActiveSection("tasks");}}>
+                      <button
+                        onClick={() => {
+                          setSelectedTaskId(task.id);
+                          setActiveSection("tasks");
+                        }}
+                      >
                         {task.topic}: {task.prompt}
                       </button>
                     </li>
@@ -261,9 +375,8 @@ export default function App() {
 
           {activeSection === "answers" && (
             <div className="section-content">
-
               <AttemptReview
-                tasks={trainingSet.tasks}
+                tasks={tasks}
                 answers={attempt.answers}
                 submitted={attempt.submitted}
                 onClearAnswer={handleClearAnswer}
@@ -276,21 +389,38 @@ export default function App() {
       {attempt.submitted && (
         <>
           <h2>Попытка завершена</h2>
+          {resultError && <p>Ошибка обновления: {resultError}</p>}
+
+          <button onClick={handleRefreshResult} disabled={isResultLoading}>
+            {isResultLoading ? "Обновление..." : "Обновить результат"}
+          </button>
+
           {result && (
             <>
               {result.score !== null ? (
-                <p>Ваш результат: {result.score} из {result.maxScore} баллов</p>) : (<p>Результат ожидает проверки.</p>
+                <p>
+                  Ваш результат: {result.score} из {result.maxScore} баллов
+                </p>
+              ) : (
+                <p>Результат ожидает проверки.</p>
               )}
 
               <h3>Результаты по заданиям</h3>
 
               {result.items.map((item) => {
-                const task = findTask(trainingSet.tasks, item.taskId);
+                const task = findTask(tasks, item.taskId);
 
                 return (
                   <div key={item.taskId}>
-                    <p>{task ? task.prompt : `Задание ${item.taskId}`}</p>
-                    <p>Статус: {getResultStatus(item.status)}</p>
+                    <p>
+                      {task
+                        ? task.prompt
+                        : `Задание ${item.taskId}`}
+                    </p>
+
+                    <p>
+                      Статус: {getResultStatus(item.status)}
+                    </p>
 
                     <p>{item.feedback}</p>
                   </div>
@@ -299,7 +429,9 @@ export default function App() {
             </>
           )}
 
-          <button onClick={handleStartNewAttempt}> Начать новую попытку</button>
+          <button onClick={handleStartNewAttempt}>
+            Начать новую попытку
+          </button>
         </>
       )}
     </div>

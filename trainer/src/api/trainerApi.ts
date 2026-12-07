@@ -1,6 +1,19 @@
-import type { Answer, Result, ServerAttempt, TrainingSet } from "../domain";
+import type { Answer, Result, ServerAttempt} from "../domain";
 
-const API_URL = "http://localhost:3001";
+let API_URL = "http://localhost:3001";
+let accessCode = "";
+
+export function setApiConfig(url: string, code: string) {
+  API_URL = url.trim().replace(/\/+$/, "");
+  accessCode = code.trim();
+}
+
+function getHeaders() {
+  return {
+    "X-Access-Code": accessCode,
+    "Content-Type": "application/json"
+  };
+}
 
 type TrainingSetInfo = {
   id: string;
@@ -8,36 +21,29 @@ type TrainingSetInfo = {
   taskCount: number;
 };
 
-export async function getSets(): Promise<TrainingSetInfo[]> {
-  const response = await fetch(`${API_URL}/api/sets`);
+export type AvailableSetsResponse = {
+  sets: TrainingSetInfo[];
+  currentAttemptId: string | null;
+};
+
+export async function getAvailableSets(): Promise<AvailableSetsResponse> {
+  const response = await fetch(`${API_URL}/api/available-sets`, {
+    headers: getHeaders()
+  });
 
   if (!response.ok) {
-    throw new Error("Не удалось загрузить список наборов");
+    throw new Error("Не удалось загрузить доступные модули");
   }
 
-  const data: TrainingSetInfo[] = await response.json();
+  const data: AvailableSetsResponse = await response.json();
 
   return data;
 }
-
-
-export async function getSet(setId: string): Promise<TrainingSet> {
-  const response = await fetch(`${API_URL}/api/sets/${setId}`);
-
-  if (!response.ok) {
-    throw new Error("Не удалось загрузить набор заданий");
-  }
-
-  const data: TrainingSet = await response.json();
-
-  return data;
-}
-
 
 export async function createAttempt(setId: string): Promise<ServerAttempt> {
   const response = await fetch(`${API_URL}/api/attempts`, {
     method: "POST",
-    headers: {"Content-Type": "application/json"},
+    headers: getHeaders(),
     body: JSON.stringify({ setId: setId })
   });
 
@@ -51,7 +57,9 @@ export async function createAttempt(setId: string): Promise<ServerAttempt> {
 }
 
 export async function getAttempt(attemptId: string): Promise<ServerAttempt> {
-  const response = await fetch(`${API_URL}/api/attempts/${attemptId}`);
+  const response = await fetch(`${API_URL}/api/attempts/${attemptId}`, {
+    headers: getHeaders()
+  });
 
   if (!response.ok) {
     throw new Error("Не удалось загрузить попытку");
@@ -66,7 +74,7 @@ export async function saveAnswer(attemptId: string, answer: Answer): Promise<Ser
   const response = await fetch(`${API_URL}/api/attempts/${attemptId}/answers/${answer.taskId}`,
     {
       method: "PUT",
-      headers: {"Content-Type": "application/json"},
+      headers: getHeaders(),
       body: JSON.stringify(answer)
     }
   );
@@ -83,7 +91,8 @@ export async function saveAnswer(attemptId: string, answer: Answer): Promise<Ser
 export async function deleteAnswer(attemptId: string, taskId: string): Promise<ServerAttempt> {
   const response = await fetch(`${API_URL}/api/attempts/${attemptId}/answers/${taskId}`,
     {
-      method: "DELETE"
+      method: "DELETE",
+      headers: getHeaders()
     }
   );
 
@@ -100,7 +109,7 @@ export async function submitAttempt(attemptId: string): Promise<Result> {
   const response = await fetch(`${API_URL}/api/attempts/${attemptId}/submit`,
     {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: getHeaders(),
       body: JSON.stringify({})
     }
   );
@@ -115,7 +124,9 @@ export async function submitAttempt(attemptId: string): Promise<Result> {
 }
 
 export async function getResult(attemptId: string): Promise<Result> {
-  const response = await fetch(`${API_URL}/api/attempts/${attemptId}/result`);
+  const response = await fetch(`${API_URL}/api/attempts/${attemptId}/result`, {
+    headers: getHeaders()
+  });
 
   if (!response.ok) {
     throw new Error("Не удалось загрузить результат попытки");
